@@ -1,0 +1,368 @@
+openapi: 3.0.3
+info:
+  title: Documentacion Banco
+  version: '1.0'
+  description: Documentacion de API del banco
+paths:
+  /api/auth/token/:
+    post:
+      operationId: auth_token_create
+      description: |-
+        Takes a set of user credentials and returns an access and refresh JSON web
+        token pair to prove the authentication of those credentials.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPair'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPair'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPair'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenObtainPair'
+          description: ''
+  /api/auth/token/refresh/:
+    post:
+      operationId: auth_token_refresh_create
+      description: |-
+        Takes a refresh type JSON web token and returns an access type JSON web
+        token if the refresh token is valid.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+          description: ''
+  /api/cuentas/:
+    get:
+      operationId: cuentas_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - cuentas
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCuentaList'
+          description: ''
+  /api/cuentas/{numero}/:
+    get:
+      operationId: cuentas_retrieve
+      parameters:
+      - in: path
+        name: numero
+        schema:
+          type: string
+        required: true
+      tags:
+      - cuentas
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cuenta'
+          description: ''
+  /api/transferencias/:
+    get:
+      operationId: transferencias_list
+      parameters:
+      - name: cursor
+        required: false
+        in: query
+        description: The pagination cursor value.
+        schema:
+          type: string
+      tags:
+      - transferencias
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTransferenciaList'
+          description: ''
+    post:
+      operationId: transferencias_create
+      summary: Transferir dinero
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+          format: uuid
+        description: UUID que genera el cliente, uno por operación. Un reintento con
+          la misma key devuelve la transferencia original sin volver a cobrar
+        required: true
+      tags:
+      - transferencias
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferenciaCrear'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TransferenciaCrear'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TransferenciaCrear'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transferencia'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: '{code: idempotency_key_invalida} si falta o es inválida la
+            Idempotency-Key; el formato de DRF ({campo: [mensajes]}) si el body está
+            mal; {code: monto_invalido} (monto 0 o negativo); {code: misma_cuenta}
+            (transferencia apunta a la misma cuenta de origen)'
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: '{code: saldo_insuficiente}, No se pudo realizar la transferencia
+            porque la cuenta de origen no tiene fondos suficientes'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'La cuenta origen no existe o no es tuya, o el destino no existe.
+            code: cuenta_no_encontrada'
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: 'La Idempotency-Key ya se usó con otro origen, destino o monto.
+            {code: conflicto_idempotencia}'
+components:
+  schemas:
+    Cuenta:
+      type: object
+      properties:
+        numero:
+          type: string
+          readOnly: true
+        tipo:
+          allOf:
+          - $ref: '#/components/schemas/TipoEnum'
+          readOnly: true
+        saldo:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          readOnly: true
+        sobregiro:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          readOnly: true
+        creada:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - creada
+      - numero
+      - saldo
+      - sobregiro
+      - tipo
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+          description: identificador estable del error; el cliente lo compara
+        detail:
+          type: string
+          description: descripción para el desarrollador; puede cambiar
+      required:
+      - code
+      - detail
+    PaginatedCuentaList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Cuenta'
+    PaginatedTransferenciaList:
+      type: object
+      required:
+      - results
+      properties:
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cD00ODY%3D"
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?cursor=cj0xJnA9NDg3
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transferencia'
+    TipoEnum:
+      enum:
+      - AHORRO
+      - CORRIENTE
+      type: string
+      description: |-
+        * `AHORRO` - Ahorro
+        * `CORRIENTE` - Corriente
+    TokenObtainPair:
+      type: object
+      properties:
+        username:
+          type: string
+          writeOnly: true
+        password:
+          type: string
+          writeOnly: true
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+          readOnly: true
+      required:
+      - access
+      - password
+      - refresh
+      - username
+    TokenRefresh:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+      required:
+      - access
+      - refresh
+    Transferencia:
+      type: object
+      properties:
+        origen:
+          type: string
+          readOnly: true
+        destino:
+          type: string
+          readOnly: true
+        monto:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          readOnly: true
+        comision:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          readOnly: true
+        idempotency_key:
+          type: string
+          format: uuid
+          readOnly: true
+        creada:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - comision
+      - creada
+      - destino
+      - idempotency_key
+      - monto
+      - origen
+    TransferenciaCrear:
+      type: object
+      properties:
+        origen:
+          type: string
+          maxLength: 20
+        destino:
+          type: string
+          maxLength: 20
+        monto:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+      required:
+      - destino
+      - monto
+      - origen
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
